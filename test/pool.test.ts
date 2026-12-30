@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs"
 import { access, mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import * as path from "node:path"
-import type { AppConfig } from "../src/config.ts"
+import { type AppConfig, loadConfig } from "../src/config.ts"
 import { generateJitConfig } from "../src/github.ts"
 import { makeReleaseCache, runCycle } from "../src/supervisor.ts"
 import type { CommandExecutor, FileSystem } from "@effect/platform"
@@ -35,6 +35,7 @@ interface FetchCall {
   readonly method: string
   readonly url: URL
   readonly body: string | undefined
+  readonly authorization: string | null
 }
 
 const installFetch = (handle: (call: FetchCall) => Response) => {
@@ -46,6 +47,7 @@ const installFetch = (handle: (call: FetchCall) => Response) => {
       method: init?.method ?? "GET",
       url: new URL(href),
       body: typeof init?.body === "string" ? init.body : undefined,
+      authorization: new Headers(init?.headers).get("authorization"),
     }
     calls.push(call)
     return handle(call)
@@ -221,6 +223,62 @@ describe("slot version", () => {
         expect((await readFile(path.join(runnersDir, "slot-0", "run.sh"), "utf8")).includes("2.338.2")).toBe(true)
       } finally {
         github.restore()
+      }
+    })
+  })
+})
+
+describe("runner environment", () => {
+  test("keeps the service's settings from the runner while the supervisor still uses its token", async () => {
+    await withRoot(async (root) => {
+      const runnersDir = path.join(root, "runners")
+      const dump = path.join(root, "env")
+      // Dumped by a grandchild, because a job is a descendant of run.sh.
+      await writeRunSh(path.join(runnersDir, ".bin-2.338.2"), `#!/bin/sh\nsh -c 'env' > '${dump}'\n`)
+
+      const service = {
+        GITHUB_TOKEN: "service-token",
+        GITHUB_ORG: "acme",
+        RUNNER_COUNT: "1",
+        RUNNER_LABELS: "gpu",
+        RUNNER_GROUP_ID: "1",
+        RUNNER_VERSION: "2.338.2",
+        RUNNER_NAME_PREFIX: "slot",
+        RUNNERS_DIR: runnersDir,
+      }
+      const previous = Object.keys(service).map((name) => [name, process.env[name]] as const)
+      Object.assign(process.env, service, { HOST_TOOL_SETTING: "kept" })
+      const github = installFetch((call) => {
+        if (call.url.pathname.endsWith("/generate-jitconfig")) {
+          return json(201, { runner: { id: 42 }, encoded_jit_config: "jit" })
+        }
+        if (call.method === "DELETE") return text(204, "")
+        throw new Error(`unexpected ${call.method} ${call.url}`)
+      })
+      try {
+        const loaded = await run(loadConfig)
+        const cache = await runPlatform(makeReleaseCache)
+        await runPlatform(runCycle(loaded, cache, 0))
+
+        const output = await readFile(dump, "utf8")
+        const names = output.split("\n").map((line) => line.split("=")[0])
+        expect(names.filter((name) => name !== undefined && name in service)).toEqual([])
+        expect(output).not.toContain("service-token")
+        expect(names).toContain("PATH")
+        expect(output).toContain("HOST_TOOL_SETTING=kept")
+        expect(output).toContain("ACTIONS_RUNNER_RETURN_VERSION_DEPRECATED_EXIT_CODE=1")
+
+        expect(github.calls.map((call) => [call.method, call.authorization])).toEqual([
+          ["POST", "Bearer service-token"],
+          ["DELETE", "Bearer service-token"],
+        ])
+      } finally {
+        github.restore()
+        delete process.env.HOST_TOOL_SETTING
+        for (const [name, value] of previous) {
+          if (value === undefined) delete process.env[name]
+          else process.env[name] = value
+        }
       }
     })
   })

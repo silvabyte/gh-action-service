@@ -2,7 +2,7 @@ import { Command, CommandExecutor, FileSystem } from "@effect/platform"
 import { Clock, Effect, Either } from "effect"
 import * as os from "node:os"
 import * as path from "node:path"
-import type { AppConfig } from "./config.ts"
+import { type AppConfig, WITHOUT_SERVICE_ENV } from "./config.ts"
 import { resolveLatestVersion } from "./github.ts"
 
 /**
@@ -44,7 +44,9 @@ const platformTriple = (): { osName: string; arch: string } => {
 
 const runShell = (label: string, script: string): Effect.Effect<void, Error, CommandExecutor.CommandExecutor> =>
   Effect.gen(function* () {
-    const code = yield* Command.exitCode(Command.make("bash", "-c", script))
+    const code = yield* Command.exitCode(
+      Command.make("bash", "-c", script).pipe(Command.env(WITHOUT_SERVICE_ENV)),
+    )
     if (code !== 0) return yield* Effect.fail(new Error(`${label} failed (exit ${code})`))
   })
 

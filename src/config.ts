@@ -5,6 +5,30 @@ const OS_LABELS: Readonly<Record<string, string>> = { darwin: "macOS", linux: "L
 const ARCH_LABELS: Readonly<Record<string, string>> = { x64: "X64", arm64: "ARM64" }
 
 /**
+ * Every environment variable this service reads. `loadConfig` takes its names
+ * from here, so a setting added later is also kept out of the runners.
+ */
+const SERVICE_ENV = {
+  token: "GITHUB_TOKEN",
+  org: "GITHUB_ORG",
+  count: "RUNNER_COUNT",
+  labels: "RUNNER_LABELS",
+  runnerGroupId: "RUNNER_GROUP_ID",
+  runnerVersion: "RUNNER_VERSION",
+  namePrefix: "RUNNER_NAME_PREFIX",
+  runnersDir: "RUNNERS_DIR",
+} as const satisfies Record<keyof AppConfig, string>
+
+/**
+ * Child process overrides that unset the service's own settings. Children
+ * inherit the supervisor's environment, and a runner hands its environment to
+ * every job, so without this each job would receive the org management token.
+ */
+export const WITHOUT_SERVICE_ENV: Readonly<Record<string, undefined>> = Object.fromEntries(
+  Object.values(SERVICE_ENV).map((name) => [name, undefined]),
+)
+
+/**
  * Runtime configuration for the runner supervisor.
  *
  * Everything is sourced from environment variables (Bun auto-loads `.env`).
@@ -51,14 +75,14 @@ export const runnerLabels = (
 }
 
 export const loadConfig: Effect.Effect<AppConfig, ConfigError.ConfigError> = Effect.gen(function* () {
-  const token = yield* Config.redacted("GITHUB_TOKEN")
-  const org = yield* Config.string("GITHUB_ORG")
-  const count = yield* Config.integer("RUNNER_COUNT").pipe(Config.withDefault(2))
-  const labels = yield* Config.string("RUNNER_LABELS").pipe(Config.withDefault(""))
-  const runnerGroupId = yield* Config.integer("RUNNER_GROUP_ID").pipe(Config.withDefault(1))
-  const runnerVersion = yield* Config.string("RUNNER_VERSION").pipe(Config.withDefault("latest"))
-  const namePrefix = yield* Config.string("RUNNER_NAME_PREFIX").pipe(Config.withDefault(os.hostname()))
-  const runnersDir = yield* Config.string("RUNNERS_DIR").pipe(Config.withDefault(".runners"))
+  const token = yield* Config.redacted(SERVICE_ENV.token)
+  const org = yield* Config.string(SERVICE_ENV.org)
+  const count = yield* Config.integer(SERVICE_ENV.count).pipe(Config.withDefault(2))
+  const labels = yield* Config.string(SERVICE_ENV.labels).pipe(Config.withDefault(""))
+  const runnerGroupId = yield* Config.integer(SERVICE_ENV.runnerGroupId).pipe(Config.withDefault(1))
+  const runnerVersion = yield* Config.string(SERVICE_ENV.runnerVersion).pipe(Config.withDefault("latest"))
+  const namePrefix = yield* Config.string(SERVICE_ENV.namePrefix).pipe(Config.withDefault(os.hostname()))
+  const runnersDir = yield* Config.string(SERVICE_ENV.runnersDir).pipe(Config.withDefault(".runners"))
 
   return {
     token,
