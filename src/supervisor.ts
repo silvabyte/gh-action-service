@@ -1,7 +1,7 @@
 import { Command, CommandExecutor, FileSystem } from "@effect/platform"
 import { Effect, Ref } from "effect"
 import * as path from "node:path"
-import type { AppConfig } from "./config.ts"
+import { type AppConfig, WITHOUT_SERVICE_ENV } from "./config.ts"
 import { deleteRunner, generateJitConfig } from "./github.ts"
 import { prepareSlot, resolveRelease, type RunnerRelease } from "./runner-binary.ts"
 
@@ -80,7 +80,7 @@ const runOnce = (
 
     const proc = Command.make("./run.sh", "--jitconfig", jit.encodedJitConfig).pipe(
       Command.workingDirectory(dir),
-      Command.env({ [DEPRECATED_RUNNER_ENV]: "1" }),
+      Command.env({ ...WITHOUT_SERVICE_ENV, [DEPRECATED_RUNNER_ENV]: "1" }),
       Command.stdout("inherit"),
       Command.stderr("inherit"),
     )

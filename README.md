@@ -137,6 +137,12 @@ under `tmux`).
   Only register runners to repos/workflows you trust — untrusted workflow code would run
   as your user. If you later want per-job isolation, this is the natural place to swap
   `./run.sh` for a container invocation.
+- **The service's settings are not in the job environment.** Everything in the
+  configuration table, including `GITHUB_TOKEN`, is removed from the runner's
+  environment. That stops accidental use and leaks into logs, but it is not isolation:
+  a job runs as the same user, so it can still read this checkout's `.env` and anything
+  else that user can. Keeping the token from hostile code needs a separate user,
+  container, or VM for the runners.
 - **Rate limits.** Each recycled job costs one `generate-jitconfig` call. A fine-grained
   PAT is fine for personal/low-churn use; a GitHub App is the upgrade path if you hit
   limits or want tighter scoping.
